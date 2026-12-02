@@ -23,7 +23,8 @@
   - Mouse left-click drag panning in zoomed canvas with `crossterm::event::EnableMouseCapture` and clean cleanup on drop.
   - Automatic disk cache invalidation versioning (`CACHE_VERSION = "v3"`) to prevent stale cached renders.
   - Zero-lag panning engine: eliminated costly 5-megapixel software upscaling in `crop_for_zoom` (replaced with sub-millisecond memory slicing + native `ratatui_image::Resize::Scale`), combined with 60fps event batch draining and drag coalescing in the TUI event loop.
-  - 23/23 unit and integration tests passing; release binary compiled and installed to `~/.local/bin/sn-tui`.
+  - Full-pane portrait zoom & 1:1 mouse panning: pane-aspect-aware `zoom_crop_dimensions` fills `WideReader`/`FullFocus` panes on portrait documents, `mouse_pan_delta` provides exact 1:1 cursor-to-image tracking, and ~28 FPS drag throttling prevents PTY backpressure.
+  - 24/24 unit and integration tests passing; release binary compiled and installed to `~/.local/bin/sn-tui`.
 
 ## Engineering Log
 - **2026-11-17 (Phase 0):** Inspected `RohanGautam/supernote_pdf`, `jya-dev/supernote-tool`, `julianprester/sncloud`, `allenporter/supernote`, and verified crates.io versions (`ratatui 0.30.2`, `ratatui-image 11.1.0`, `crossterm 0.29`, `ureq 3.5`, `lopdf 0.47`). Confirmed Artix host has `rustc 1.99.1`, `pdftoppm`, and `pdfinfo`. Locked in non-`tokio` architecture with `ureq` + bounded `rayon`.

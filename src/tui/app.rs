@@ -2,9 +2,11 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use image::DynamicImage;
+use ratatui::layout::Rect;
 use ratatui_image::picker::Picker;
 use ratatui_image::protocol::StatefulProtocol;
 
@@ -120,7 +122,10 @@ pub struct App {
     pub worker: RenderWorker,
     pub pending_sync_triggers: Vec<SyncTrigger>,
     pub last_mouse_pos: Option<(u16, u16)>,
+    pub mouse_dragging: bool,
     pub pending_viewport_update: bool,
+    pub canvas_rect: Rect,
+    pub last_viewport_rebuild: Instant,
 }
 
 impl App {
@@ -183,7 +188,10 @@ impl App {
             worker,
             pending_sync_triggers: Vec::new(),
             last_mouse_pos: None,
+            mouse_dragging: false,
             pending_viewport_update: false,
+            canvas_rect: Rect::default(),
+            last_viewport_rebuild: Instant::now(),
         };
 
         app.select_current_row();
@@ -268,22 +276,36 @@ impl App {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.last_mouse_pos = Some((mouse.column, mouse.row));
+                self.mouse_dragging = true;
                 false
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some((prev_col, prev_row)) = self.last_mouse_pos {
                     self.last_mouse_pos = Some((mouse.column, mouse.row));
-                    if self.zoom > 1.05 {
+                    self.mouse_dragging = true;
+                    if self.zoom > 1.05
+                        && let Some(img) = &self.raw_image
+                    {
                         let dx = mouse.column as i32 - prev_col as i32;
                         let dy = mouse.row as i32 - prev_row as i32;
                         if dx != 0 || dy != 0 {
-                            let sens_x = 0.035 / (self.zoom / 2.0).max(0.5);
-                            let sens_y = 0.070 / (self.zoom / 2.0).max(0.5);
+                            let fs = self.picker.font_size();
+                            let (d_pan_x, d_pan_y) = mouse_pan_delta(
+                                dx,
+                                dy,
+                                img.width(),
+                                img.height(),
+                                self.zoom,
+                                self.canvas_rect,
+                                (fs.width, fs.height),
+                            );
                             let old_x = self.pan_x;
                             let old_y = self.pan_y;
-                            self.pan_x = (self.pan_x - dx as f32 * sens_x).clamp(0.0, 1.0);
-                            self.pan_y = (self.pan_y - dy as f32 * sens_y).clamp(0.0, 1.0);
-                            if (self.pan_x - old_x).abs() > 0.001 || (self.pan_y - old_y).abs() > 0.001 {
+                            self.pan_x = (self.pan_x + d_pan_x).clamp(0.0, 1.0);
+                            self.pan_y = (self.pan_y + d_pan_y).clamp(0.0, 1.0);
+                            if (self.pan_x - old_x).abs() > 1e-4
+                                || (self.pan_y - old_y).abs() > 1e-4
+                            {
                                 self.pending_viewport_update = true;
                                 return true;
                             }
@@ -292,12 +314,14 @@ impl App {
                     false
                 } else {
                     self.last_mouse_pos = Some((mouse.column, mouse.row));
+                    self.mouse_dragging = true;
                     false
                 }
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 self.last_mouse_pos = None;
-                false
+                self.mouse_dragging = false;
+                self.pending_viewport_update
             }
             _ => false,
         }
@@ -333,6 +357,9 @@ impl App {
             KeyCode::Esc => {
                 if self.view_layout == ViewLayout::FullFocus {
                     self.view_layout = self.prev_view_layout;
+                    if self.zoom > 1.05 {
+                        self.pending_viewport_update = true;
+                    }
                     self.push_log(format!("View layout: {}", self.view_layout.label()));
                 } else if !self.tree.filter.is_empty() {
                     self.tree.filter.clear();
@@ -370,7 +397,7 @@ impl App {
             KeyCode::Up => {
                 if self.zoom > 1.05 {
                     self.pan_y = (self.pan_y - 0.1).max(0.0);
-                    self.rebuild_image_protocol();
+                    self.pending_viewport_update = true;
                 } else if self.selected_idx > 0 {
                     self.selected_idx -= 1;
                     self.select_current_row();
@@ -379,7 +406,7 @@ impl App {
             KeyCode::Down => {
                 if self.zoom > 1.05 {
                     self.pan_y = (self.pan_y + 0.1).min(1.0);
-                    self.rebuild_image_protocol();
+                    self.pending_viewport_update = true;
                 } else if self.selected_idx + 1 < self.tree.rows.len() {
                     self.selected_idx += 1;
                     self.select_current_row();
@@ -388,7 +415,7 @@ impl App {
             KeyCode::Left => {
                 if self.zoom > 1.05 {
                     self.pan_x = (self.pan_x - 0.1).max(0.0);
-                    self.rebuild_image_protocol();
+                    self.pending_viewport_update = true;
                 } else if let Some(row) = self.selected_row().cloned()
                     && row.kind == EntryKind::Directory
                     && row.expanded
@@ -401,7 +428,7 @@ impl App {
             KeyCode::Right => {
                 if self.zoom > 1.05 {
                     self.pan_x = (self.pan_x + 0.1).min(1.0);
-                    self.rebuild_image_protocol();
+                    self.pending_viewport_update = true;
                 } else if let Some(row) = self.selected_row().cloned()
                     && row.kind == EntryKind::Directory
                     && !row.expanded
@@ -457,6 +484,9 @@ impl App {
             }
             KeyCode::Char('v') => {
                 self.view_layout = self.view_layout.next();
+                if self.zoom > 1.05 {
+                    self.pending_viewport_update = true;
+                }
                 self.push_log(format!("View layout: {}", self.view_layout.label()));
             }
             KeyCode::Char('f' | 'F') => {
@@ -465,6 +495,9 @@ impl App {
                 } else {
                     self.prev_view_layout = self.view_layout;
                     self.view_layout = ViewLayout::FullFocus;
+                }
+                if self.zoom > 1.05 {
+                    self.pending_viewport_update = true;
                 }
                 self.push_log(format!("View layout: {}", self.view_layout.label()));
             }
@@ -844,12 +877,22 @@ impl App {
     }
 
     pub fn rebuild_image_protocol(&mut self) {
+        self.pending_viewport_update = false;
+        self.last_viewport_rebuild = Instant::now();
         let Some(img) = &self.raw_image else {
             self.image_protocol = None;
             return;
         };
+        let fs = self.picker.font_size();
         let mut display_img = if self.zoom > 1.05 {
-            crop_for_zoom(img, self.zoom, self.pan_x, self.pan_y)
+            crop_for_zoom(
+                img,
+                self.zoom,
+                self.pan_x,
+                self.pan_y,
+                self.canvas_rect,
+                (fs.width, fs.height),
+            )
         } else {
             img.clone()
         };
@@ -862,11 +905,78 @@ impl App {
     }
 }
 
-fn crop_for_zoom(img: &DynamicImage, zoom: f32, pan_x: f32, pan_y: f32) -> DynamicImage {
+/// Computes the crop window `(crop_w, crop_h)` in source image pixels that fills the
+/// target terminal pane `(canvas_rect * font_size)` at the given `zoom` level.
+pub fn zoom_crop_dimensions(
+    img_w: u32,
+    img_h: u32,
+    zoom: f32,
+    canvas_rect: Rect,
+    font_size: (u16, u16),
+) -> (u32, u32) {
+    let w = img_w as f32;
+    let h = img_h as f32;
+    let pane_px_w = (canvas_rect.width as f32) * (font_size.0.max(1) as f32);
+    let pane_px_h = (canvas_rect.height as f32) * (font_size.1.max(1) as f32);
+
+    if pane_px_w <= 0.0 || pane_px_h <= 0.0 {
+        let cw = (w / zoom).clamp(16.0, w) as u32;
+        let ch = (h / zoom).clamp(16.0, h) as u32;
+        return (cw, ch);
+    }
+
+    let base_scale = (pane_px_w / w).min(pane_px_h / h);
+    let eff_scale = base_scale * zoom;
+    let cw = (pane_px_w / eff_scale).round().clamp(16.0, w) as u32;
+    let ch = (pane_px_h / eff_scale).round().clamp(16.0, h) as u32;
+    (cw, ch)
+}
+
+/// Maps a mouse drag delta `(dx, dy)` in terminal cells to normalized `(pan_x, pan_y)`
+/// deltas with exact 1:1 cursor-to-image pixel tracking.
+pub fn mouse_pan_delta(
+    dx: i32,
+    dy: i32,
+    img_w: u32,
+    img_h: u32,
+    zoom: f32,
+    canvas_rect: Rect,
+    font_size: (u16, u16),
+) -> (f32, f32) {
+    let (crop_w, crop_h) = zoom_crop_dimensions(img_w, img_h, zoom, canvas_rect, font_size);
+    let max_x = img_w.saturating_sub(crop_w) as f32;
+    let max_y = img_h.saturating_sub(crop_h) as f32;
+
+    let fw = font_size.0.max(1) as f32;
+    let fh = font_size.1.max(1) as f32;
+    let pane_px_w = ((canvas_rect.width.max(1)) as f32) * fw;
+    let pane_px_h = ((canvas_rect.height.max(1)) as f32) * fh;
+    let screen_scale = (pane_px_w / crop_w as f32).min(pane_px_h / crop_h as f32);
+
+    let d_pan_x = if max_x > 0.0 {
+        -(dx as f32 * fw / screen_scale) / max_x
+    } else {
+        0.0
+    };
+    let d_pan_y = if max_y > 0.0 {
+        -(dy as f32 * fh / screen_scale) / max_y
+    } else {
+        0.0
+    };
+    (d_pan_x, d_pan_y)
+}
+
+fn crop_for_zoom(
+    img: &DynamicImage,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
+    canvas_rect: Rect,
+    font_size: (u16, u16),
+) -> DynamicImage {
     let w = img.width();
     let h = img.height();
-    let crop_w = ((w as f32) / zoom).clamp(16.0, w as f32) as u32;
-    let crop_h = ((h as f32) / zoom).clamp(16.0, h as f32) as u32;
+    let (crop_w, crop_h) = zoom_crop_dimensions(w, h, zoom, canvas_rect, font_size);
     let max_x = w.saturating_sub(crop_w);
     let max_y = h.saturating_sub(crop_h);
     let x = ((max_x as f32) * pan_x.clamp(0.0, 1.0)) as u32;

@@ -254,3 +254,31 @@ fn tui_layout_zoom_and_caps_lock_controls() {
     app.handle_key(key(KeyCode::Char('Q')));
     assert!(app.should_quit);
 }
+
+#[test]
+fn portrait_zoom_fills_wide_pane_and_mouse_pan_is_1_to_1() {
+    use ratatui::layout::Rect;
+    use sn_tui::tui::app::{mouse_pan_delta, zoom_crop_dimensions};
+
+    // Portrait 1920x2560 note inside a wide 120x45 cell pane with 10x20 font (1200x900 px)
+    let pane = Rect::new(0, 0, 120, 45);
+    let font = (10, 20);
+
+    // At 1.5x zoom: crop should expand horizontally to use the full 1920 width
+    // instead of shrinking to 1920 / 1.5 = 1280.
+    let (cw15, ch15) = zoom_crop_dimensions(1920, 2560, 1.5, pane, font);
+    assert_eq!(cw15, 1920);
+    assert_eq!(ch15, 1707);
+
+    // At 2.5x zoom: crop aspect ratio matches the 4:3 wide pane (1200:900)
+    let (cw25, ch25) = zoom_crop_dimensions(1920, 2560, 2.5, pane, font);
+    assert_eq!(cw25, 1365);
+    assert_eq!(ch25, 1024);
+
+    // Verify 1:1 cursor tracking: dragging 120 columns (full pane width) should shift
+    // the crop window by exactly crop_w image pixels!
+    let (d_pan_x, _) = mouse_pan_delta(120, 0, 1920, 2560, 2.5, pane, font);
+    let max_x = (1920 - cw25) as f32;
+    let shifted_px = (-d_pan_x * max_x).round() as u32;
+    assert!((shifted_px as i32 - cw25 as i32).abs() <= 2);
+}

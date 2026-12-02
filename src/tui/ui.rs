@@ -219,6 +219,13 @@ fn draw_center_canvas(frame: &mut Frame, app: &mut App, area: Rect) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
+    if app.canvas_rect != inner {
+        app.canvas_rect = inner;
+        if app.zoom > 1.05 && app.raw_image.is_some() {
+            app.rebuild_image_protocol();
+        }
+    }
+
     if let Some(proto) = app.image_protocol.as_mut() {
         frame.render_stateful_widget(
             StatefulImage::new().resize(Resize::Scale(None)),
