@@ -128,8 +128,6 @@ pub fn export_annotated_pdf(pdf_path: &Path, mark_path: &Path, output_path: &Pat
         let overlay_id = doc.add_object(Stream::new(Dictionary::new(), overlay_ops.into_bytes()));
 
         prepend_and_append_contents(&mut doc, page_id, save_id, overlay_id)?;
-
-        prepend_and_append_contents(&mut doc, page_id, save_id, overlay_id)?;
     }
 
     if let Some(parent) = output_path.parent()

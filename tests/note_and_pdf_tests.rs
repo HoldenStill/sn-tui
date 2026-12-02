@@ -206,6 +206,11 @@ fn test_render_section_10_6() {
         sn_tui::export::export_annotated_pdf(pdf, &mark_path, out_pdf).unwrap();
         assert!(out_pdf.exists());
     }
+    let pdf101 = std::path::Path::new("/home/holden/Documents/supernote-sync/Note/Calculus III/Section 10.1 - Sequences.pdf");
+    if pdf101.exists() {
+        let img = sn_tui::pdf::render_pdf_page(pdf101, 3, 150, true).unwrap();
+        img.save("/tmp/direct_10_1_p3.png").unwrap();
+    }
 }
 
 #[test]
