@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::note::extract_notebook_text;
 
 const DEFAULT_MEM_CACHE_PAGES: usize = 6;
-const CACHE_VERSION: &str = "v3";
+const CACHE_VERSION: &str = "v4";
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct PageCacheKey {

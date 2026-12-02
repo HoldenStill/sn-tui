@@ -142,9 +142,15 @@ pub fn export_path(
 fn resolve_single_output_path(input: &Path, output: &Path, format: ExportFormat) -> PathBuf {
     if output.is_dir() {
         let stem = input.file_stem().unwrap_or_default();
-        let mut p = output.join(stem);
-        p.set_extension(format.default_extension());
-        p
+        let ext = format.default_extension();
+        if ext.is_empty() {
+            output.join(stem)
+        } else {
+            let mut name = stem.to_os_string();
+            name.push(".");
+            name.push(ext);
+            output.join(name)
+        }
     } else {
         output.to_path_buf()
     }

@@ -33,8 +33,8 @@ pub fn export_annotated_pdf(pdf_path: &Path, mark_path: &Path, output_path: &Pat
 
         let rgba = render_page_rgba(&mut mark_file, mark_page, None, true)?;
 
-        // Supernote letterboxes non-native aspect ratio PDFs on screen, top-aligning the slide
-        // and leaving extra white margin at the bottom for handwritten notes.
+        // Supernote letterboxes non-native aspect ratio PDFs centered on screen,
+        // leaving equal white margins on top/bottom or left/right for handwritten notes.
         // We expand the PDF page MediaBox to match the Supernote canvas aspect ratio (e.g. 4:3)
         // so that 100% of handwriting is preserved without clipping off-slide notes.
         let canvas_w = mark_page.width as f64;
@@ -43,7 +43,7 @@ pub fn export_annotated_pdf(pdf_path: &Path, mark_path: &Path, output_path: &Pat
         let new_box_w = canvas_w / scale;
         let new_box_h = canvas_h / scale;
         let shift_x = (new_box_w - box_w) / 2.0;
-        let shift_y = new_box_h - box_h; // Top-aligned slide: margin at bottom
+        let shift_y = (new_box_h - box_h) / 2.0;
 
         let (w, h) = rgba.dimensions();
 
